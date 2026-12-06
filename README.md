@@ -1,156 +1,133 @@
 # FloodLens
 
-FloodLens is a lightweight, accessible emergency flood-reporting and triage web application built with **React**, **Vite**, **JavaScript**, **CSS**, and the official **Google Gemini SDK (`@google/genai`)**.
+FloodLens is an accessible emergency flood-reporting and triage web application built using **React, Vite, JavaScript, CSS, and Node.js**.
 
-It pairs structured Gemini multimodal extraction with a transparent, deterministic **rule-based urgency engine** while strictly separating:
+It converts unstructured emergency reports into structured information using AI-powered analysis through the **Groq API**, combined with a transparent, deterministic rule-based urgency engine.
 
-1. **User-Reported Facts** (verbatim report text, optional voice transcript, optional scene photo, and user-supplied location)
-2. **AI Assessment (Gemini)** (structured JSON extraction + AI confidence level)
-3. **Independently Verified Facts** (explicitly marked `unverified` unless confirmed by external evidence — FloodLens never claims reports are verified or that emergency services have been contacted)
+FloodLens separates three types of information:
 
----
-
-## Tech Stack & Constraints
-
-- **Frontend:** React 19, Vite 6, JavaScript, CSS (no external UI or state libraries)
-- **AI SDK:** Official `@google/genai` SDK running **strictly server-side**
-- **Server:** Zero-framework built-in Node.js `node:http` (`server.js` + `server/httpHandler.js`) and Vite dev middleware (`vite.config.js`)
-- **No Express.js, no backend frameworks, no databases**
-
----
+1. **User-Reported Facts:** Original report text, optional voice transcript, uploaded scene photo, and user-provided location.
+2. **AI Assessment:** Structured extraction of incident details, potential dangers, assistance requirements, and recommended safety actions.
+3. **Independently Verified Facts:** Reports remain explicitly marked as unverified unless independently confirmed. FloodLens never claims to have contacted emergency services.
 
 ## Features
 
-- **Multimodal Emergency Intake:** Text report form with optional **image upload** (JPEG, PNG, WebP, GIF up to 4 MB) and **voice input** via the browser Web Speech API (`SpeechRecognition`).
-- **Structured Gemini JSON Extraction:**
-  - Incident type
-  - Location (extracted **only if supplied** by the reporter or legible in an uploaded image — never inferred or fabricated)
-  - People affected (estimate, vulnerable groups, summary)
-  - Immediate dangers
-  - Special assistance required
-  - Resources required
-  - Missing information
-  - Recommended safety actions
-  - Confidence level (`low`, `medium`, `high` + rationale)
-  - Verification status (server-enforced `unverified`)
-- **Rule-Based Urgency Assessment:** Deterministic scoring and keyword/indicator checks assigning **Critical (Red)**, **Elevated (Orange)**, or **Routine / Monitor (Green)** with a full list of triggered rules.
-- **Sample Report Presets:** One-click **Load Sample Report** button and Critical / Elevated / Routine preset chips.
-- **Accessible Responsive Dashboard:** Keyboard-friendly controls, skip link, live status announcements, loading skeletons, error alerts, urgency filtering, search, and collapsible raw JSON inspection.
+- **Multimodal emergency intake:** Text reports, optional image uploads, and browser-based voice input.
+- **Structured AI analysis:** Extracts incident type, location, people affected, vulnerable groups, immediate dangers, resources required, missing information, and recommended safety actions.
+- **Rule-based urgency assessment:** Deterministic scoring categorizes reports as Critical, Elevated, or Routine / Monitor.
+- **Transparent assessment:** Displays triggered urgency rules and separates user-provided information from AI-generated analysis.
+- **Sample reports:** Includes Critical, Elevated, and Routine examples.
+- **Responsive dashboard:** Search, filtering, incident details, and raw JSON inspection.
+- **Accessibility:** Keyboard-friendly controls, skip navigation, live announcements, and responsive layouts.
 
----
+## Technology Stack
 
-## Security Architecture
+- Frontend: React 19, Vite 6, JavaScript, CSS
+- AI integration: Groq API
+- Backend: Node.js built-in `node:http`
+- Deployment support: Docker
+- No Express.js or database required.
 
-- `GEMINI_API_KEY` is read **only on the server** via `process.env.GEMINI_API_KEY`.
-- Frontend code never imports `@google/genai`, never reads `GEMINI_API_KEY`, and uses no `VITE_` secret environment variables.
-- `.env` is excluded via `.gitignore` and `.dockerignore`.
-- Server-side sanitization deterministically enforces:
-  - `verificationStatus.status = "unverified"`
-  - `emergencyServicesContacted = false`
-  - Empty/unprovided locations remain `supplied: false, value: null`.
+## Security and Safety
 
----
+- The Groq API key is stored server-side in an environment variable.
+- API credentials are never included in frontend code.
+- `.env` is excluded through `.gitignore` and `.dockerignore`.
+- Location information is not fabricated when it has not been supplied.
+- AI-generated assessments are not treated as independently verified facts.
+- Emergency services are never represented as contacted by the application.
+- Users should contact local emergency services directly during an actual emergency.
+
+**Important:** FloodLens is an emergency-reporting and triage support prototype. It does not replace professional emergency response, rescue services, or independently verified information.
 
 ## Local Development Setup
 
 ### Prerequisites
-- Node.js 22+
-- A Gemini API key from [Google AI Studio](https://aistudio.google.com/)
 
-### 1. Install dependencies
+- Node.js 22 or later
+- npm
+- A Groq API key from [Groq Console](https://console.groq.com/)
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/sppreethi29/floodlens-ai.git
+cd floodlens-ai
+```
+
+### 2. Install dependencies
+
 ```bash
 npm install
 ```
 
-### 2. Configure environment variables
-Copy `.env.example` to `.env` and add your server-side Gemini API key:
-```bash
-cp .env.example .env
-```
+### 3. Configure environment variables
 
-Edit `.env`:
+Create a `.env` file in the project root using `.env.example` as a template.
+
+Add your Groq API key:
+
 ```env
-GEMINI_API_KEY=your_actual_gemini_api_key
-GEMINI_MODEL=gemini-2.5-flash
+GROQ_API_KEY=your_actual_groq_api_key
 PORT=8080
 ```
 
-### 3. Run in development mode
+Never commit your `.env` file or share your API key publicly.
+
+### 4. Start development server
+
 ```bash
 npm run dev
 ```
-Vite serves the React app and mounts `/api/health` and `/api/analyze` directly in its Node dev server middleware.
 
-### 4. Run production build locally
+The application uses the Vite development server with API middleware.
+
+### 5. Production build
+
 ```bash
 npm run build
 npm start
 ```
-Then open `http://localhost:8080`.
 
----
-
-## Google Cloud Run Deployment
-
-FloodLens includes a production `Dockerfile`, `.dockerignore`, and `server.js` listening on `0.0.0.0:${PORT:-8080}`.
-
-### Option A: Deploy directly from source with `gcloud run deploy`
-```bash
-gcloud run deploy floodlens \
-  --source . \
-  --platform managed \
-  --region us-central1 \
-  --allow-unauthenticated \
-  --set-secrets GEMINI_API_KEY=gemini-api-key:latest
-```
-*(Or pass `--set-env-vars GEMINI_API_KEY=...` for non-production testing; Secret Manager is recommended for production.)*
-
-### Option B: Build and push container manually
-```bash
-docker build -t gcr.io/YOUR_PROJECT_ID/floodlens .
-docker push gcr.io/YOUR_PROJECT_ID/floodlens
-
-gcloud run deploy floodlens \
-  --image gcr.io/YOUR_PROJECT_ID/floodlens \
-  --platform managed \
-  --region us-central1 \
-  --allow-unauthenticated \
-  --set-secrets GEMINI_API_KEY=gemini-api-key:latest
-```
-
----
+The production server serves the built frontend and handles API requests.
 
 ## Project Structure
 
 ```text
-floodlens/
-├── Dockerfile                 # Multi-stage Node 22 Alpine container for Cloud Run
+floodlens-ai/
+├── Dockerfile
 ├── .dockerignore
-├── .env.example               # Template for server-side GEMINI_API_KEY
+├── .env.example
 ├── .gitignore
-├── index.html
-├── package.json               # Strictly react, react-dom, @google/genai, vite
-├── server.js                  # Pure node:http production server (static dist/ + /api/*)
-├── vite.config.js             # Vite config + dev middleware mounting /api/*
+├── package.json
+├── server.js
+├── vite.config.js
 ├── shared/
-│   └── urgencyEngine.js       # Deterministic rule-based urgency assessment
+│   └── urgencyEngine.js
 ├── server/
-│   ├── geminiAnalyzer.js      # Server-side @google/genai structured JSON integration
-│   └── httpHandler.js         # Shared /api/health & /api/analyze request handler
+│   ├── geminiAnalyzer.js
+│   └── httpHandler.js
 └── src/
     ├── App.jsx
     ├── main.jsx
     ├── styles.css
     ├── components/
-    │   ├── DashboardSummary.jsx
-    │   ├── Header.jsx
-    │   ├── Icons.jsx
-    │   ├── IncidentDetail.jsx
-    │   ├── IncidentList.jsx
-    │   └── ReportForm.jsx
     ├── data/
-    │   └── sampleReports.js
     └── utils/
-        ├── api.js
-        └── fileHelpers.js
 ```
+
+## Current AI Integration
+
+FloodLens currently uses the Groq API for AI-powered report analysis, with a separate deterministic urgency engine.
+
+The project was originally designed around Gemini integration, but the current working implementation uses Groq.
+
+Gemini integration and Google Cloud Run deployment are not currently completed.
+
+## Future Improvements
+
+- Restore Gemini API integration when eligible access is available.
+- Deploy the application to a cloud hosting platform.
+- Integrate verified weather and flood-warning data.
+- Improve location validation and emergency resource discovery.
+- Add multilingual reporting support.
