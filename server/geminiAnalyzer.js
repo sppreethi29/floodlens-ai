@@ -1,12 +1,12 @@
 
+import { GoogleGenAI } from '@google/genai';
 import { assessUrgency } from '../shared/urgencyEngine.js';
 
-const DEFAULT_MODEL = process.env.GROQ_MODEL || 'qwen/qwen3.8-27b';
-
+const DEFAULT_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const SYSTEM_INSTRUCTION = `You are FloodLens Triage Assistant, an AI structured-intake analyzer for flood and severe-weather incident reports.
 
 STRICT SAFETY AND ACCURACY RULES:
-1. Extract ONLY facts grounded in the user's report text and optional uploaded image. Do not invent details.
+1. Extract ONLY facts grounded in the user's report text and optional uploaded image.
 2. LOCATION RULE: Set location.supplied = true ONLY if the user explicitly states a location (address, intersection, landmark, neighborhood, city, coordinates) OR a street/building sign is clearly legible in the uploaded image. If no location is supplied, set location.supplied = false and location.value = "". Never guess or infer a location.
 3. VERIFICATION RULE: User reports and uploaded photos are NOT independently verified. Always set verificationStatus.status = "unverified".
 4. NO DISPATCH CLAIM: Never state or imply that emergency services or rescue teams have been contacted or dispatched. Remind users to contact local emergency services directly if anyone is in immediate danger.
@@ -102,7 +102,6 @@ function sanitizeAnalysis(rawParsed, hasImage) {
       ).trim()
     },
 
-    // Always enforce unverified status on the server.
     verificationStatus: {
       status: 'unverified',
       hasIndependentEvidence: false,
@@ -120,13 +119,12 @@ export async function analyzeEmergencyReport({
   image = null,
   inputMode = 'text'
 }) {
-  const apiKey = process.env.GROQ_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY;
 
-  if (!apiKey || apiKey === 'your_groq_api_key_here') {
+  if (!apiKey || apiKey === 'your_gemini_api_key_here') {
     const err = new Error(
-      'Server configuration error: GROQ_API_KEY is not set in the server environment.'
+      'Server configuration error: GEMINI_API_KEY is not set.'
     );
-
     err.statusCode = 503;
     err.code = 'MISSING_API_KEY';
     throw err;
@@ -134,72 +132,32 @@ export async function analyzeEmergencyReport({
 
   const trimmedText = String(reportText || '').trim();
 
-  const hasImage = Boolean(
-    image && image.data && image.mimeType
-  );
+  const hasImage = Boolean(image && image.data && image.mimeType);
 
   if (!trimmedText && !hasImage) {
     const err = new Error(
       'Please provide emergency report text (or voice transcript) or an image.'
     );
-
     err.statusCode = 400;
     err.code = 'EMPTY_REPORT';
     throw err;
   }
 
-  const model = process.env.GROQ_MODEL || DEFAULT_MODEL;
+  const ai = new GoogleGenAI({ apiKey });
+
+  const parts = [];
 
   const userPrompt = trimmedText
     ? `Analyze the following citizen/field emergency report (input mode: ${inputMode}):
 
 """
 ${trimmedText}
-"""`
-    : 'Analyze the attached emergency image. Report a location only if clearly legible in the image, and list missing text details.';
+"""
 
-  const userContent = [
-    {
-      type: 'text',
-      text: userPrompt
-    }
-  ];
-
-  if (hasImage) {
-    userContent.push({
-      type: 'image_url',
-      image_url: {
-        url: `data:${image.mimeType};base64,${image.data}`
-      }
-    });
-  }
-
-  const response = await fetch(
-    'https://api.groq.com/openai/v1/chat/completions',
-    {
-      method: 'POST',
-
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-
-      body: JSON.stringify({
-        model,
-
-        messages: [
-          {
-            role: 'system',
-            content: `${SYSTEM_INSTRUCTION}
-
-Return ONLY one valid JSON object with exactly these fields:
-
+Return only a valid JSON object with these fields:
 {
   "incidentType": "string",
-  "location": {
-    "supplied": false,
-    "value": ""
-  },
+  "location": { "supplied": false, "value": "" },
   "peopleAffected": {
     "countEstimate": "string",
     "vulnerableGroups": [],
@@ -220,54 +178,37 @@ Return ONLY one valid JSON object with exactly these fields:
   }
 }
 
-Use arrays of strings for all list fields.
-Do not include Markdown fences or extra commentary.`
-          },
+Use arrays of strings for list fields. Do not include Markdown fences.`
+    : `Analyze the attached emergency image. Report a location only if clearly legible in the image, and list missing text details.
 
-          {
-            role: 'user',
-            content: userContent
-          }
-        ],
+Return only a valid JSON object using the required schema.`;
 
-        temperature: 0.1,
-        max_completion_tokens: 1800,
+  parts.push({ text: `${SYSTEM_INSTRUCTION}\n\n${userPrompt}` });
 
-        response_format: {
-          type: 'json_object'
-        }
-      })
-    }
-  );
-
-  const responseBody = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    const providerMessage =
-      responseBody?.error?.message ||
-      `Groq request failed with HTTP ${response.status}.`;
-
-    const err = new Error(
-      `Groq API error: ${providerMessage}`
-    );
-
-    err.statusCode = response.status;
-    err.code = responseBody?.error?.code || 'GROQ_API_ERROR';
-
-    throw err;
+  if (hasImage) {
+    parts.push({
+      inlineData: {
+        mimeType: image.mimeType,
+        data: image.data
+      }
+    });
   }
 
-  const rawText =
-    responseBody?.choices?.[0]?.message?.content;
+  const response = await ai.models.generateContent({
+    model: DEFAULT_MODEL,
+    contents: [{ role: 'user', parts }],
+    config: {
+      temperature: 0.1,
+      responseMimeType: 'application/json'
+    }
+  });
+
+  const rawText = response.text;
 
   if (!rawText) {
-    const err = new Error(
-      'Groq returned an empty response. Please try again.'
-    );
-
+    const err = new Error('Gemini returned an empty response.');
     err.statusCode = 502;
     err.code = 'EMPTY_MODEL_RESPONSE';
-
     throw err;
   }
 
@@ -276,13 +217,9 @@ Do not include Markdown fences or extra commentary.`
   try {
     parsed = JSON.parse(rawText);
   } catch {
-    const err = new Error(
-      'Failed to parse structured JSON from Groq response.'
-    );
-
+    const err = new Error('Failed to parse structured JSON from Gemini.');
     err.statusCode = 502;
     err.code = 'INVALID_MODEL_JSON';
-
     throw err;
   }
 
@@ -295,10 +232,8 @@ Do not include Markdown fences or extra commentary.`
 
   return {
     id: `inc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-
     createdAt: new Date().toISOString(),
-
-    model,
+    model: DEFAULT_MODEL,
     inputMode,
 
     userReported: {
@@ -316,7 +251,6 @@ Do not include Markdown fences or extra commentary.`
       verified: false,
       emergencyServicesContacted: false,
       verifiedFacts: [],
-
       notice:
         'No independently verified facts exist for this report. FloodLens does NOT contact emergency services.'
     }
