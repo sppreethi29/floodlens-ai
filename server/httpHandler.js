@@ -145,8 +145,13 @@ export async function handleApiRequest(req, res) {
             : 'Unable to analyze report with Gemini right now. Please verify server configuration and try again.';
 
       if (statusCode >= 500) {
-        console.error(`[FloodLens API Error] (${code}):`, err?.message || err);
-      }
+  console.error('[FloodLens API Error]', {
+    code,
+    statusCode,
+    message: err?.message || 'Unknown error',
+    details: err?.status || err?.statusText || null
+  });
+}
 
       sendJson(res, statusCode, { error: message, code });
     }
