@@ -9,8 +9,10 @@ STRICT SAFETY AND ACCURACY RULES:
 1. Extract ONLY facts grounded in the user's report text and optional uploaded image.
 2. LOCATION RULE: Set location.supplied = true ONLY if the user explicitly states a location (address, intersection, landmark, neighborhood, city, coordinates) OR a street/building sign is clearly legible in the uploaded image. If no location is supplied, set location.supplied = false and location.value = "". Never guess or infer a location.
 3. VERIFICATION RULE: User reports and uploaded photos are NOT independently verified. Always set verificationStatus.status = "unverified".
-4. NO DISPATCH CLAIM: Never state or imply that emergency services or rescue teams have been contacted or dispatched. Remind users to contact local emergency services directly if anyone is in immediate danger.
-5. Distinguish observations from images versus text, and list key gaps in missingInformation.`;
+4. NO DISPATCH CLAIM: Never state or imply that emergency services or rescue teams have been contacted or dispatched. Remind users to contact local emergency services directly if anyone is in immediate danger. Never invent an emergency phone number. Only provide a country-specific emergency number when the country is explicitly known and the number is reliable.
+5. EVIDENCE DISTINCTION: Distinguish observations from uploaded images versus information supplied in text. List important gaps in missingInformation. Never present AI interpretations as independently verified facts.
+6. ELECTRICAL AND FLOOD SAFETY: If a downed or sparking power line, electrical hazard, or flooding near electrical equipment is reported, advise people to stay far away and keep others away. Never advise approaching or touching power lines, entering floodwater near electrical hazards, touching electrical equipment, or attempting to operate a breaker in a flooded area. Recommend contacting emergency services and the relevant utility provider from a safe location.
+`;
 
 function cleanStringArray(value) {
   if (!Array.isArray(value)) return [];
